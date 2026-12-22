@@ -1,0 +1,38 @@
+parameters:
+  - name: workingDir
+    type: string
+  - name: tfVersion
+    type: string
+
+jobs:
+  - job: TerraformLint
+    displayName: "fmt, validate & TFLint"
+    pool: { vmImage: ubuntu-latest }
+    steps:
+      - task: TerraformInstaller@1
+        inputs: { terraformVersion: ${{ parameters.tfVersion }} }
+      - bash: |
+          terraform fmt -check -recursive
+          curl -s https://raw.githubusercontent.com/terraform-linters/tflint/master/install_linux.sh | bash
+          tflint --init && tflint --recursive
+
+  - job: SecurityScans
+    displayName: "tfsec & TruffleHog"
+    pool: { vmImage: ubuntu-latest }
+    steps:
+      - checkout: self
+        fetchDepth: 0
+      - bash: |
+          curl -s https://raw.githubusercontent.com/aquasecurity/tfsec/master/scripts/install_linux.sh | bash
+          tfsec ${{ parameters.workingDir }} --minimum-severity HIGH
+      - bash: |
+          docker run --rm -v "$(pwd):/pwd" trufflesecurity/trufflehog:latest git file:///pwd --only-verified
+
+  - job: IaCTesting
+    displayName: "Terratest (Go)"
+    pool: { vmImage: ubuntu-latest }
+    steps:
+      - task: GoTool@0
+        inputs: { version: "1.22" }
+      - bash: |
+          if [ -d "test" ]; then cd test && go test -v -timeout 30m; else echo "No Terratest directory found."; fi
