@@ -1,0 +1,26 @@
+trigger: none
+schedules:
+  - cron: "0 2 * * *"
+    displayName: "Nightly Terraform Drift Detection"
+    branches: { include: [main] }
+    always: true
+
+pool: { vmImage: ubuntu-latest }
+
+steps:
+  - task: AzureCLI@2
+    displayName: "Detect Out-of-Band Azure Drift"
+    inputs:
+      azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        terraform init -input=false
+        terraform plan -detailed-exitcode -no-color -out=drift.tfplan
+        RC=$?
+        if [ $RC -eq 2 ]; then
+          echo "##vso[task.logissue type=warning]DRIFT DETECTED! Manual change found."
+        elif [ $RC -eq 1 ]; then
+          echo "##vso[task.logissue type=error]Drift detection plan failed."
+          exit 1
+        fi
